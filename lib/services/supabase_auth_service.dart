@@ -9,47 +9,92 @@ class SupabaseAuthService {
 
   /// Register new user with Supabase Auth
   Future<UserModel?> registerUser({
-    required String email,
-    required String password,
-    required String name,
-  }) async {
+  required String email,
+  required String password,
+  required String name,
+}) async {
+  try {
+    print('🔵 Starting registration for: $email');
+    
+    // 1. Create auth user
+    final authResponse = await _supabase.auth.signUp(
+      email: email,
+      password: password,
+      data: {'name': name},
+    );
+
+    if (authResponse.user == null) {
+      throw Exception('Failed to create user account');
+    }
+
+    print('✅ Auth user created: ${authResponse.user!.id}');
+
+    // 2. Create user profile in users table
+    final userProfile = {
+      'id': authResponse.user!.id,
+      'email': email,
+      'name': name,
+      'created_at': DateTime.now().toIso8601String(),
+      'last_login_at': DateTime.now().toIso8601String(),
+    };
+
     try {
-      // 1. Create auth user
-      final authResponse = await _supabase.auth.signUp(
-        email: email,
-        password: password,
-        data: {'name': name}, // Store name in user metadata
-      );
-
-      if (authResponse.user == null) {
-        throw Exception('Failed to create user account');
-      }
-
-      // 2. Create user profile in users table
-      final userProfile = {
-        'id': authResponse.user!.id,
-        'email': email,
-        'name': name,
-        'created_at': DateTime.now().toIso8601String(),
-        'last_login_at': DateTime.now().toIso8601String(),
-      };
-
+      print('🔵 Inserting user profile...');
+      
       await _supabase
           .from(SupabaseConfig.usersTable)
-          .insert(userProfile);
-
-      return UserModel.fromJson({
-        'id': authResponse.user!.id,
-        'email': email,
-        'name': name,
-        'created_at': DateTime.now().toIso8601String(),
-      });
-    } on AuthException catch (e) {
-      throw Exception('Registration failed: ${e.message}');
-    } catch (e) {
-      throw Exception('Registration failed: $e');
+          .upsert(userProfile, onConflict: 'id');
+      
+      print('✅ User profile inserted');
+    } catch (insertError) {
+      print('⚠️ Insert error (might be OK if trigger already created): $insertError');
+      // Lanjutkan karena mungkin trigger sudah create
     }
+
+    // 3. Wait sebentar
+    await Future.delayed(const Duration(milliseconds: 500));
+
+    // 4. Try to get user profile (jika gagal, return basic model)
+    try {
+      print('🔵 Fetching user profile...');
+      
+      final fetchedProfile = await _supabase
+          .from(SupabaseConfig.usersTable)
+          .select()
+          .eq('id', authResponse.user!.id)
+          .single();
+
+      print('✅ User profile fetched');
+      return UserModel.fromJson(fetchedProfile);
+      
+    } catch (fetchError) {
+      print('⚠️ Fetch error: $fetchError');
+      print('📦 Returning basic user model without fetching from DB');
+      
+      // Return model dari data yang kita punya
+      return UserModel(
+        id: authResponse.user!.id,
+        email: email,
+        name: name,
+        createdAt: DateTime.now(),
+        lastLoginAt: DateTime.now(),
+      );
+    }
+    
+  } on AuthException catch (e) {
+    print('❌ Auth Exception: ${e.message}');
+    
+    if (e.message.contains('already registered') || 
+        e.message.contains('User already registered')) {
+      throw Exception('This email is already registered. Please login instead.');
+    }
+    throw Exception('Registration failed: ${e.message}');
+    
+  } catch (e) {
+    print('❌ General Exception: $e');
+    throw Exception('Registration failed: ${e.toString().replaceAll('Exception: ', '')}');
   }
+}
 
   /// Login user with email and password
   Future<UserModel?> loginUser({

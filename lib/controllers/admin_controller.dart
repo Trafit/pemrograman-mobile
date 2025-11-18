@@ -33,8 +33,7 @@ class AdminController extends GetxController {
 
   @override
   void onInit() {
-    super.onInit();
-    checkAdminLogin();
+    super.onInit(); 
   }
 
   @override
@@ -44,71 +43,85 @@ class AdminController extends GetxController {
     super.onClose();
   }
 
-  // ========== AUTHENTICATION ==========
-
   void togglePasswordVisibility() {
     isPasswordHidden.value = !isPasswordHidden.value;
   }
 
-  Future<void> checkAdminLogin() async {
+  Future<bool> isAdminLoggedIn() async {
     final prefs = await SharedPreferences.getInstance();
     final isAdminLoggedIn = prefs.getBool('is_admin_logged_in') ?? false;
     final adminEmail = prefs.getString('admin_email');
 
     if (isAdminLoggedIn && adminEmail != null) {
-      // Auto login
       currentAdmin.value = {
         'email': adminEmail,
         'name': prefs.getString('admin_name') ?? 'Admin',
       };
-      Get.offNamed('/admin/dashboard');
+      return true;
     }
+    return false;
   }
 
+
   Future<void> login() async {
-    if (emailController.text.isEmpty || passwordController.text.isEmpty) {
-      errorMessage.value = 'Please fill in all fields';
-      return;
-    }
+  if (emailController.text.isEmpty || passwordController.text.isEmpty) {
+    errorMessage.value = 'Please fill in all fields';
+    Get.snackbar(
+      'Error',
+      'Please fill in all fields',
+      snackPosition: SnackPosition.BOTTOM,
+      backgroundColor: Colors.red,
+      colorText: Colors.white,
+    );
+    return;
+  }
 
-    isLoading.value = true;
-    errorMessage.value = '';
+  isLoading.value = true;
+  errorMessage.value = '';
 
-    try {
-      // Login with Supabase
-      final admin = await _authService.loginAdmin(
-        email: emailController.text.trim(),
-        password: passwordController.text,
-      );
+  try {
+    final admin = await _authService.loginAdmin(
+      email: emailController.text.trim(),
+      password: passwordController.text,
+    );
 
-      if (admin != null) {
-        // Save login state
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setBool('is_admin_logged_in', true);
-        await prefs.setString('admin_email', admin['email']);
-        await prefs.setString('admin_name', admin['name']);
+    if (admin != null) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('is_admin_logged_in', true);
+      await prefs.setString('admin_email', admin['email']);
+      await prefs.setString('admin_name', admin['name']);
 
-        currentAdmin.value = admin;
+      currentAdmin.value = admin;
 
-        // Navigate to admin dashboard
-        Get.offNamed('/admin/dashboard');
-
+      Get.offNamed('/admin/dashboard');
+  
+      // ✅ Pastikan snackbar muncul
+      Future.delayed(const Duration(milliseconds: 100), () {
         Get.snackbar(
           'Success',
           'Welcome back, ${admin['name']}!',
           snackPosition: SnackPosition.BOTTOM,
           backgroundColor: Colors.green,
           colorText: Colors.white,
+          duration: const Duration(seconds: 3),
         );
-      } else {
-        errorMessage.value = 'Invalid email or password';
-      }
-    } catch (e) {
-      errorMessage.value = e.toString().replaceAll('Exception: ', '');
-    } finally {
-      isLoading.value = false;
+      });
+    } else {
+      errorMessage.value = 'Invalid email or password';
     }
+  } catch (e) {
+    errorMessage.value = e.toString().replaceAll('Exception: ', '');
+    Get.snackbar(
+      'Error',
+      errorMessage.value,
+      snackPosition: SnackPosition.BOTTOM,
+      backgroundColor: Colors.red,
+      colorText: Colors.white,
+    );
+  } finally {
+    isLoading.value = false;
   }
+}
 
   Future<void> logout() async {
     final prefs = await SharedPreferences.getInstance();
